@@ -1,14 +1,40 @@
+# Ollama
 ollama
-chromadb
-pdfplumber 
+
+# LangChain core
 langchain
 langchain-core
-langchain-ollama
 langchain-community
-langchain_text_splitters
-unstructured
-unstructured[all-docs]
-fastembed
+langchain-ollama
+langchain-text-splitters
+
+# PDF loading
+pypdf
+pdfplumber
 pikepdf
+unstructured[all-docs]
+
+# Vector stores & embeddings
+chromadb
+fastembed
+faiss-cpu
 sentence-transformers
+
+# Multilingual support
+langdetect
+deep-translator
+
+# Audio
 elevenlabs
+
+# Data & visualisation
+pandas
+numpy
+matplotlib
+seaborn
+scikit-learn
+imbalanced-learn
+
+# Jupyter
+notebook
+ipykernel
