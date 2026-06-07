@@ -1,17 +1,19 @@
 # app.py
+import warnings
+import logging
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+logging.getLogger("transformers").setLevel(logging.ERROR)
 
 import streamlit as st
 import os
-import logging
 from langchain_community.document_loaders import UnstructuredPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import Chroma
 from langchain_ollama import OllamaEmbeddings
-from langchain.prompts import ChatPromptTemplate, PromptTemplate
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_ollama import ChatOllama
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough
-from langchain.retrievers.multi_query import MultiQueryRetriever
 import ollama
 
 # Configure logging
@@ -81,33 +83,18 @@ def load_vector_db():
     return vector_db
 
 
-def create_retriever(vector_db, llm):
-    """Create a multi-query retriever."""
-    QUERY_PROMPT = PromptTemplate(
-        input_variables=["question"],
-        template="""You are an AI language model assistant. Your task is to generate five
-different versions of the given user question to retrieve relevant documents from
-a vector database. By generating multiple perspectives on the user question, your
-goal is to help the user overcome some of the limitations of the distance-based
-similarity search. Provide these alternative questions separated by newlines.
-Original question: {question}""",
-    )
+@st.cache_resource
+def get_chain(_vector_db):
+    """Build and cache the LLM + retriever + chain. Recreated only if vector_db changes."""
+    llm = ChatOllama(model=MODEL_NAME)
 
-    retriever = MultiQueryRetriever.from_llm(
-        vector_db.as_retriever(), llm, prompt=QUERY_PROMPT
-    )
-    logging.info("Retriever created.")
-    return retriever
+    # Simple retriever — avoids the extra LLM call that MultiQueryRetriever makes per question
+    retriever = _vector_db.as_retriever(search_kwargs={"k": 4})
 
-
-def create_chain(retriever, llm):
-    """Create the chain with preserved syntax."""
-    # RAG prompt
     template = """Answer the question based ONLY on the following context:
 {context}
 Question: {question}
 """
-
     prompt = ChatPromptTemplate.from_template(template)
 
     chain = (
@@ -116,42 +103,29 @@ Question: {question}
         | llm
         | StrOutputParser()
     )
-
-    logging.info("Chain created with preserved syntax.")
+    logging.info("Chain created and cached.")
     return chain
 
 
 def main():
     st.title("Document Assistant")
 
-    # User input
     user_input = st.text_input("Enter your question:", "")
 
     if user_input:
-        with st.spinner("Generating response..."):
-            try:
-                # Initialize the language model
-                llm = ChatOllama(model=MODEL_NAME)
+        try:
+            vector_db = load_vector_db()
+            if vector_db is None:
+                st.error("Failed to load or create the vector database.")
+                return
 
-                # Load the vector database
-                vector_db = load_vector_db()
-                if vector_db is None:
-                    st.error("Failed to load or create the vector database.")
-                    return
+            chain = get_chain(vector_db)
 
-                # Create the retriever
-                retriever = create_retriever(vector_db, llm)
-
-                # Create the chain
-                chain = create_chain(retriever, llm)
-
-                # Get the response
-                response = chain.invoke(input=user_input)
-
-                st.markdown("**Assistant:**")
-                st.write(response)
-            except Exception as e:
-                st.error(f"An error occurred: {str(e)}")
+            st.markdown("**Assistant:**")
+            # Stream tokens as they arrive instead of waiting for the full response
+            st.write_stream(chain.stream(user_input))
+        except Exception as e:
+            st.error(f"An error occurred: {str(e)}")
     else:
         st.info("Please enter a question to get started.")
 
